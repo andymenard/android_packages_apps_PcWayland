@@ -16,9 +16,13 @@ import org.lineageos.pcwayland.core.AppVolume
  * uid, so Android's per-app volume cannot tell them apart. PcSound lists them from here and sets their volume and
  * output here. Only the system app id of this user may call it.
  *   get_players | set_volume(player, volume: 0 to 100) | set_output(player, output: "type,address", empty for the system's)
- * Each answers with the players now: players[] (keys, "<container>/<app>"), names[], containers[], binaries[],
- * player_ids[] (AudioPlaybackConfiguration's interface ids, 0 while a player is idle), volumes[] and outputs[].
- * content://org.lineageos.pcwayland.audio/players changes when a player comes or goes.
+ * Each answers with the players now: players[] (keys: "<container>/<app>" for an app's own player, "<container>"
+ * for the container's default sink, which carries the sound of the apps without one), names[] (the app's launcher
+ * entry's name when one matched, a Flatpak's by its app id; this app's label for a default sink), containers[],
+ * binaries[], player_ids[] (AudioPlaybackConfiguration's interface ids, 0 while a player is idle), volumes[],
+ * outputs[] and shortcuts[] (the launcher entry's id, whose icon is content://org.lineageos.pcwayland.apps/icon/<id>;
+ * empty when none matched). content://org.lineageos.pcwayland.audio/players changes when a player comes, goes or
+ * starts a new track.
  */
 class LinuxAudioProvider : ContentProvider() {
     private val audio get() = (context!!.applicationContext as WaylandApp).audio
@@ -50,6 +54,7 @@ class LinuxAudioProvider : ContentProvider() {
             putIntArray(KEY_PLAYER_IDS, players.map { it.playerId }.toIntArray())
             putIntArray(KEY_VOLUMES, players.map { it.volume }.toIntArray())
             putStringArray(KEY_OUTPUTS, players.map { it.output }.toTypedArray())
+            putStringArray(KEY_SHORTCUTS, players.map { it.shortcut }.toTypedArray())
         }
     }
 
@@ -76,5 +81,6 @@ class LinuxAudioProvider : ContentProvider() {
         const val KEY_PLAYER_IDS = "player_ids"
         const val KEY_VOLUMES = "volumes"
         const val KEY_OUTPUTS = "outputs"
+        const val KEY_SHORTCUTS = "shortcuts"
     }
 }

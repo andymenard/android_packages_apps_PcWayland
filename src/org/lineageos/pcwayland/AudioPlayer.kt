@@ -12,9 +12,10 @@ import org.lineageos.pcwayland.core.PcmFormat
 
 /**
  * What another thread may change on a playing [AudioPlayer]: its output ([device], null for the system's) and its
- * [gain]. The audio thread applies a change at its next write.
+ * [gain]. The audio thread applies a change at its next write. [onPlayerChanged] runs on the audio thread when the
+ * track playing changes ([playerId]), so a list of the players is not left with an old id.
  */
-class PlayerControl(device: AudioDeviceInfo? = null, gain: Float = 1f) {
+class PlayerControl(device: AudioDeviceInfo? = null, gain: Float = 1f, private val onPlayerChanged: () -> Unit = {}) {
     @Volatile
     var device: AudioDeviceInfo? = device
         set(value) {
@@ -36,6 +37,11 @@ class PlayerControl(device: AudioDeviceInfo? = null, gain: Float = 1f) {
     /** The interface id of the track playing now (AudioPlaybackConfiguration's), 0 while there is none. */
     @Volatile
     var playerId = 0
+        set(value) {
+            if (field == value) return
+            field = value
+            onPlayerChanged()
+        }
 }
 
 /**

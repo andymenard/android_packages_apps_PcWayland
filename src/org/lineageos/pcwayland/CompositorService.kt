@@ -42,7 +42,7 @@ class CompositorService : Service() {
     private val shortcutThread = HandlerThread("shortcuts").apply { start() }
     private val shortcutHandler = Handler(shortcutThread.looper)
     private val shortcutSync by lazy { ShortcutSync(this) }
-    private val audio by lazy { AudioHub(this, audioDir()) }
+    private val audio by lazy { AudioHub(this, audioDir(), app.audio) }
     private val settingsSync by lazy { SettingsSync(this) }
     private val displays by lazy { DisplaySync(this) }
     private val titleBars by lazy { TitleBarSync(this, main) }

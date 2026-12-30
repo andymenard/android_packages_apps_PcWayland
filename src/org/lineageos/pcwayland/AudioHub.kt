@@ -2,6 +2,7 @@ package org.lineageos.pcwayland
 
 import android.content.Context
 import android.os.FileObserver
+import org.lineageos.pcwayland.core.AudioFormats
 import org.lineageos.pcwayland.core.AudioOutFormat
 import org.lineageos.pcwayland.core.MicInFormat
 import java.io.File
@@ -13,15 +14,16 @@ import java.io.File
  * a [MicIn]. The pipes of each Android device and Linux app (`<container>.out.<id>`, `.in.<id>`, `.app.<n>`) are
  * [LinuxAudio]'s, not these. The folder is watched with inotify for names that come and go (pc-containerd makes it at the
  * first container's start, so its parent is watched for it too): a pipe that goes away (the container was
- * deleted or renamed) stops. Nothing runs while no pipe changes, so a sleeping PC is not woken to look.
+ * deleted or renamed) stops. Nothing runs while no pipe changes, so a sleeping PC is not woken to look. Each `.out`
+ * plays on [linuxAudio]'s control for its container, so PcSound lists it and sets its volume and output.
  */
-class AudioHub(private val context: Context, private val dir: String) {
+class AudioHub(private val context: Context, private val dir: String, private val linuxAudio: LinuxAudio) {
     private var isRunning = false
     private var observers: List<FileObserver> = emptyList()
     private val running = mutableMapOf<String, () -> Unit>()
 
     private val starters: Map<String, (String) -> () -> Unit> = mapOf(
-        AudioOutFormat.OUT_SUFFIX to { path -> AudioOut(path).also { it.start() }::stop },
+        AudioOutFormat.OUT_SUFFIX to { path -> startOut(path, containerOf(path, AudioOutFormat.OUT_SUFFIX)) },
         MicInFormat.IN_SUFFIX to { path -> MicIn(context, path, containerOf(path, MicInFormat.IN_SUFFIX)).also { it.start() }::stop },
     )
 
@@ -65,6 +67,14 @@ class AudioHub(private val context: Context, private val dir: String) {
     }
 
     private fun isPipeName(name: String) = starters.keys.any(name::endsWith)
+
+    private fun startOut(path: String, container: String): () -> Unit {
+        val out = AudioOut(path, AudioFormats.PLAYBACK, linuxAudio.hubControlOf(container)).also { it.start() }
+        return {
+            out.stop()
+            linuxAudio.dropHub(container)
+        }
+    }
 
     private fun containerOf(path: String, suffix: String) = File(path).name.removeSuffix(suffix)
 

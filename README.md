@@ -732,17 +732,23 @@ the folder and the pipes are next to the label, in PcTerminal's `containerd/sepo
   (`setCommunicationDevice`) while its source records. Devices come and go with Android's: a sink or source
   appears when a device is plugged in and goes when it is unplugged. The pipes of a container go when its
   `pc-audio` disconnects; stale ones of an earlier process are removed at the next hello.
-- **Linux apps in Android's app volume** (`Settings.Secure pc_linux_audio_per_app`, 0 by default; turn it on with
-  `settings put secure pc_linux_audio_per_app 1`). pc-audio reads each playback stream's `application.name` and
-  `application.process.binary`; a stream that follows the default "Android" sink (the app and the person picked no
+- **Linux apps in Android's app volume** (`Settings.Secure pc_linux_audio_per_app`, 0 by default; PcSound's sound
+  panel turns it on with "Separate volume for each Linux app", or `settings put secure pc_linux_audio_per_app 1`). pc-audio reads each playback stream's `application.name` and
+  `application.process.binary`, and a Flatpak's app id (`pipewire.access.portal.app_id`: inside the sandbox the
+  binary and the pid say little); a stream that follows the default "Android" sink (the app and the person picked no
   device for it, and "Android" is the default) is moved to a pipe sink of its app's own (`android-app-<n>`,
   "<app> (Android)", through the `default` metadata's `target.object`). Android plays each app's pipe on its own
   `AudioTrack`, so PcSound can give each Linux app its own volume and output: `LinuxAudioProvider`
   (`content://org.lineageos.pcwayland.audio`, `call` only, system uid) lists the players (name, container, binary,
-  `AudioPlaybackConfiguration` interface id) and takes `set_volume` (0 to 100, Android's per-app curve, applied
-  with `AudioTrack.setVolume`) and `set_output` ("type,address", applied with `setPreferredDevice`), kept by
-  container and app. A stream the person moves to another sink in Linux stays there; an app's player stays 30 s
-  after its last stream, since browsers and games open a stream per sound.
+  `AudioPlaybackConfiguration` interface id, launcher entry) and takes `set_volume` (0 to 100, Android's per-app
+  curve, applied with `AudioTrack.setVolume`) and `set_output` ("type,address", applied with `setPreferredDevice`),
+  kept by container and app. Each player is named after the app's launcher entry (`AudioApps`: a Flatpak by its app
+  id, any other app by its icon name, then its binary), and PcSound shows that entry's icon
+  (`content://org.lineageos.pcwayland.apps/icon/<id>`). Each container's default sink (`<container>.out`) is listed
+  too, under this app's name, with a volume and output of its own: the sound of the apps without a player of their
+  own, all of it while the setting is off (PcSound cannot use Android's per-app volume for it: this app runs as the
+  system uid). A stream the person moves to another sink in Linux stays there; an app's player stays 30 s after its
+  last stream, since browsers and games open a stream per sound.
 - **Microphone permission per container.** pc-containerd keeps each container's choice (`container_options`,
   `microphone`: `allow` by default, `ask` or `deny`; PcTerminal's PROTOCOL.md). `MicIn` reads it when a Linux app
   starts to capture (`MicAccess`): allow records; deny feeds silence, so the source stays silent and Android's
@@ -1189,8 +1195,6 @@ Clean places to add them:
 
 - **Older input method protocol**: the old `zwp_input_method_v1`; preedit hints and the language event of
   text-input v3 2; the cursor rectangle is applied at the text input's commit, not at the next `wl_surface.commit`.
-- **Per-app volume in PcSound**: the players are listed by `LinuxAudioProvider`; PcSound has to show them as rows of
-  their own (see "Audio").
 - Touch shape and orientation (`wl_touch` 6), pinch rotation, tablet pads, `zwp_confined_pointer_v1` activation,
   `linux-drm-syncobj-v1` (explicit sync), YUV formats other than NV12 and P010 (YUYV, YV12),
   `wp_color_representation_v1` (the client's own YUV coefficients and range), `wl_surface` buffer transforms

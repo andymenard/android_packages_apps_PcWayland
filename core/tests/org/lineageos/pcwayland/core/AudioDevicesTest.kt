@@ -112,6 +112,89 @@ class AudioBridgeTest {
         assertEquals("firefox-bin", stream?.name)
         assertNull(AudioBridge.appStreamOf(BridgeMessage(AudioBridge.APP_OPEN, mapOf("name" to "Firefox"))))
     }
+
+    @Test
+    fun aFlatpakStreamCarriesItsAppIdAndIconName() {
+        val message = BridgeMessage(
+            AudioBridge.APP_OPEN,
+            mapOf("app" to "com.google.Chrome", "name" to "Google Chrome", "binary" to "chrome", "app_id" to "com.google.Chrome", "icon" to "google-chrome"),
+        )
+        val stream = AudioBridge.appStreamOf(message)
+        assertEquals("com.google.Chrome", stream?.appId)
+        assertEquals("google-chrome", stream?.icon)
+    }
+
+    @Test
+    fun anOlderPcAudioSendsNoAppIdOrIcon() {
+        val stream = AudioBridge.appStreamOf(BridgeMessage(AudioBridge.APP_OPEN, mapOf("app" to "firefox", "name" to "Firefox")))
+        assertEquals("", stream?.appId)
+        assertEquals("", stream?.icon)
+    }
+}
+
+class AudioAppsTest {
+    private val nativeChrome = AppShortcut(
+        "debian/google-chrome",
+        "Google Chrome",
+        LinuxApp(
+            "debian", "google-chrome", "Google Chrome", listOf("/usr/bin/google-chrome-stable"), "png", false,
+            icon = "google-chrome", startupWmClass = "Google-chrome",
+        ),
+    )
+    private val flatpakChrome = AppShortcut(
+        "debian/com.google.Chrome",
+        "Google Chrome",
+        LinuxApp(
+            "debian", "com.google.Chrome", "Google Chrome", listOf("/usr/bin/flatpak", "run", "com.google.Chrome"), "png", false,
+            icon = "com.google.Chrome", source = "flatpak", flatpak = "com.google.Chrome",
+        ),
+    )
+    private val firefox = AppShortcut(
+        "debian/firefox-esr",
+        "Firefox ESR",
+        LinuxApp("debian", "firefox-esr", "Firefox ESR", listOf("/usr/lib/firefox-esr/firefox-esr"), "png", false, icon = "firefox-esr"),
+    )
+    private val otherContainer = AppShortcut(
+        "arch/com.google.Chrome",
+        "Google Chrome",
+        LinuxApp("arch", "com.google.Chrome", "Google Chrome", listOf("flatpak"), "png", false, flatpak = "com.google.Chrome"),
+    )
+    private val entries = listOf(otherContainer, nativeChrome, flatpakChrome, firefox)
+
+    private fun stream(appId: String = "", icon: String = "", binary: String = "") =
+        AudioBridge.AppStream(app = appId.ifEmpty { binary }, name = "x", binary = binary, appId = appId, icon = icon)
+
+    @Test
+    fun aFlatpakStreamIsItsFlatpakNotThePackageWithTheSameBinary() {
+        val found = AudioApps.entryOf(entries, "debian", stream(appId = "com.google.Chrome", icon = "google-chrome", binary = "chrome"))
+        assertEquals("debian/com.google.Chrome", found?.id)
+    }
+
+    @Test
+    fun aFlatpakTheCatalogDoesNotKnowIsNoOtherApp() {
+        assertNull(AudioApps.entryOf(entries, "debian", stream(appId = "org.example.Player", icon = "google-chrome", binary = "chrome")))
+    }
+
+    @Test
+    fun aPackageStreamIsFoundByItsIconName() {
+        assertEquals("debian/google-chrome", AudioApps.entryOf(entries, "debian", stream(icon = "google-chrome", binary = "chrome"))?.id)
+    }
+
+    @Test
+    fun aPackageStreamIsFoundByItsBinary() {
+        assertEquals("debian/firefox-esr", AudioApps.entryOf(entries, "debian", stream(binary = "firefox-esr"))?.id)
+    }
+
+    @Test
+    fun onlyTheContainersOwnAppsCount() {
+        assertEquals("arch/com.google.Chrome", AudioApps.entryOf(entries, "arch", stream(appId = "com.google.Chrome"))?.id)
+        assertNull(AudioApps.entryOf(entries, "fedora", stream(appId = "com.google.Chrome")))
+    }
+
+    @Test
+    fun aStreamWithNothingToMatchHasNoEntry() {
+        assertNull(AudioApps.entryOf(entries, "debian", stream(binary = "speaker-test")))
+    }
 }
 
 class AudioNamesTest {

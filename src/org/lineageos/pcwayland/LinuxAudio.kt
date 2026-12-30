@@ -10,7 +10,9 @@ import android.os.HandlerThread
 import android.provider.Settings
 import android.system.Os
 import android.util.Log
+import org.lineageos.pcwayland.core.AppShortcut
 import org.lineageos.pcwayland.core.AppVolume
+import org.lineageos.pcwayland.core.AudioApps
 import org.lineageos.pcwayland.core.AudioBridge
 import org.lineageos.pcwayland.core.AudioFormats
 import org.lineageos.pcwayland.core.AudioNames
@@ -21,7 +23,11 @@ import org.lineageos.pcwayland.core.PcmFormat
 import java.io.File
 import java.io.FileDescriptor
 
-/** A Linux app's own Android player, as [LinuxAudioProvider] lists it. */
+/**
+ * A Linux app's own Android player, or a container's default sink's ([key] is then the container's name), as
+ * [LinuxAudioProvider] lists it. [shortcut] is the app's launcher entry (its icon is LinuxAppsProvider's), empty when
+ * none matched.
+ */
 data class LinuxPlayer(
     val key: String,
     val container: String,
@@ -30,6 +36,7 @@ data class LinuxPlayer(
     val playerId: Int,
     val volume: Int,
     val output: String,
+    val shortcut: String = "",
 )
 
 /**
@@ -41,7 +48,9 @@ data class LinuxPlayer(
  * source ([AudioHub]) keep following the system's output and microphone.
  *
  * With [PER_APP_KEY] on, pc-audio also asks for one pipe per Linux app (`<container>.app.<n>`): each app then plays
- * on an Android player of its own, whose volume and output the person sets in PcSound ([LinuxAudioProvider]).
+ * on an Android player of its own, whose volume and output the person sets in PcSound ([LinuxAudioProvider]), named
+ * after its launcher entry (a Flatpak's by its app id). The default sink's player of each container ([hubControlOf])
+ * is listed too, as one row for the sound that has no player of its own: all of it while per-app players are off.
  */
 class LinuxAudio(private val context: Context, private val dir: String) : BridgeHandler {
     override val service = AudioBridge.SERVICE
@@ -59,6 +68,7 @@ class LinuxAudio(private val context: Context, private val dir: String) : Bridge
         val path: String,
         val control: PlayerControl,
         val out: AudioOut,
+        val entry: AppShortcut?,
     )
 
     private val audioManager = context.getSystemService(AudioManager::class.java)
@@ -68,6 +78,7 @@ class LinuxAudio(private val context: Context, private val dir: String) : Bridge
     private val endpoints = HashMap<Int, Endpoint>()
     private val pipes = HashMap<String, () -> Unit>()
     private val apps = HashMap<String, AppPlayer>()
+    private val hubs = HashMap<String, PlayerControl>()
     private var nextAppNumber = 1
     private var isWatching = false
 
@@ -137,19 +148,42 @@ class LinuxAudio(private val context: Context, private val dir: String) : Bridge
         endpoints.clear()
     }
 
-    /** The Linux apps that have a player of their own now ([LinuxAudioProvider]). */
+    /** The Linux apps that have a player of their own now, and each container's default sink ([LinuxAudioProvider]). */
     @Synchronized
-    fun players(): List<LinuxPlayer> = apps.map { (key, app) ->
-        LinuxPlayer(key, app.container, app.stream.name, app.stream.binary, app.control.playerId, volumeOf(key), savedOutputOf(key))
+    fun players(): List<LinuxPlayer> {
+        val own = apps.map { (key, app) ->
+            val name = app.entry?.app?.name?.ifEmpty { null } ?: app.stream.name
+            LinuxPlayer(key, app.container, name, app.stream.binary, app.control.playerId, volumeOf(key), savedOutputOf(key), app.entry?.id.orEmpty())
+        }
+        val label = context.applicationInfo.loadLabel(context.packageManager).toString()
+        val shared = hubs.map { (container, control) ->
+            LinuxPlayer(container, container, label, "", control.playerId, volumeOf(container), savedOutputOf(container))
+        }
+        return own + shared
     }
 
-    /** A Linux app's volume, 0 to 100, kept by container and app ([AppVolume.keyOf]). */
+    /**
+     * The control of [container]'s default sink's player (its `<container>.out`, which [AudioHub] plays): its volume
+     * and output are kept by the container's name, apart from its apps' (`<container>/<app>`).
+     */
+    @Synchronized
+    fun hubControlOf(container: String): PlayerControl = hubs.getOrPut(container) {
+        PlayerControl(outputOf(container), AppVolume.gainOf(volumeOf(container)), ::notifyPlayers)
+    }
+
+    /** [container]'s default sink stopped playing for good (its pipe went). */
+    @Synchronized
+    fun dropHub(container: String) {
+        if (hubs.remove(container) != null) notifyPlayers()
+    }
+
+    /** A Linux app's volume, 0 to 100, kept by container and app ([AppVolume.keyOf]), or a container's default sink's. */
     @Synchronized
     fun saveVolume(key: String, percent: Int) {
         if (key.isEmpty()) return
         val level = percent.coerceIn(0, AppVolume.FULL)
         prefs.edit().putInt(VOLUME_PREFIX + key, level).apply()
-        apps[key]?.control?.gain = AppVolume.gainOf(level)
+        controlOf(key)?.gain = AppVolume.gainOf(level)
     }
 
     /** A Linux app's own output ("type,address", [OutputKey]), or empty to follow the system's. */
@@ -157,8 +191,10 @@ class LinuxAudio(private val context: Context, private val dir: String) : Bridge
     fun saveOutput(key: String, output: String) {
         if (key.isEmpty()) return
         prefs.edit().putString(OUTPUT_PREFIX + key, OutputKey.parse(output)?.encode().orEmpty()).apply()
-        apps[key]?.control?.device = outputOf(key)
+        controlOf(key)?.device = outputOf(key)
     }
+
+    private fun controlOf(key: String): PlayerControl? = apps[key]?.control ?: hubs[key]
 
     private fun watch() {
         if (isWatching) return
@@ -219,9 +255,10 @@ class LinuxAudio(private val context: Context, private val dir: String) : Bridge
         val number = nextAppNumber++
         val path = "$dir/${AudioBridge.appFifoName(container, number)}"
         if (!makeFifo(path)) return peer.send(AudioBridge.appRefused(stream.app))
-        val control = PlayerControl(outputOf(key), AppVolume.gainOf(volumeOf(key)))
+        val control = PlayerControl(outputOf(key), AppVolume.gainOf(volumeOf(key)), ::notifyPlayers)
         val out = AudioOut(path, AudioFormats.PLAYBACK, control).also { it.start() }
-        apps[key] = AppPlayer(container, stream, number, path, control, out)
+        val entry = AudioApps.entryOf(AppCatalog(context).entries(), container, stream)
+        apps[key] = AppPlayer(container, stream, number, path, control, out, entry)
         peer.send(AudioBridge.appReady(container, stream.app, number))
         notifyPlayers()
     }
@@ -267,9 +304,10 @@ class LinuxAudio(private val context: Context, private val dir: String) : Bridge
 
     // A Linux app's output comes and goes with its device: without it the app follows the system's output.
     private fun refreshAppOutputs() {
-        apps.forEach { (key, app) ->
+        val controls = apps.mapValues { it.value.control } + hubs
+        controls.forEach { (key, control) ->
             val device = outputOf(key)
-            if (device?.id != app.control.device?.id) app.control.device = device
+            if (device?.id != control.device?.id) control.device = device
         }
     }
 

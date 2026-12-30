@@ -124,8 +124,11 @@ object AudioBridge {
         SOURCE("source", "in", "android-in-"),
     }
 
-    /** A Linux app that plays: [app] is pc-audio's key for it, [name] what Android shows. */
-    data class AppStream(val app: String, val name: String, val binary: String)
+    /**
+     * A Linux app that plays: [app] is pc-audio's key for it, [name] what Android shows. [appId] is a Flatpak's app
+     * id (empty outside Flatpak), [icon] the icon name the app gave its stream.
+     */
+    data class AppStream(val app: String, val name: String, val binary: String, val appId: String = "", val icon: String = "")
 
     fun fifoName(container: String, kind: Kind, id: Int) = "$container.${kind.suffix}.$id"
 
@@ -173,8 +176,34 @@ object AudioBridge {
         val app = message.string("app")?.take(MAX_TEXT)?.takeIf { it.isNotEmpty() } ?: return null
         val binary = message.string("binary").orEmpty().take(MAX_TEXT)
         val name = message.string("name").orEmpty().take(MAX_TEXT).ifEmpty { binary.ifEmpty { app } }
-        return AppStream(app, name, binary)
+        val appId = message.string("app_id").orEmpty().take(MAX_TEXT)
+        val icon = message.string("icon").orEmpty().take(MAX_TEXT)
+        return AppStream(app, name, binary, appId, icon)
     }
+}
+
+/** The launcher entry a Linux app's sound comes from: its name and icon in PcSound's app list. */
+object AudioApps {
+    /**
+     * The entry of [container] that [stream] plays for, launcher entries first: a Flatpak's by its app id only (its
+     * binary and icon name are often the distro package's too), any other by its icon name, then by its binary (the
+     * desktop file id, StartupWMClass, or the program its Exec runs).
+     */
+    fun entryOf(entries: List<AppShortcut>, container: String, stream: AudioBridge.AppStream): AppShortcut? {
+        val own = entries.filter { it.app.container == container }.sortedBy { it.app.isHidden }
+        if (stream.appId.isNotEmpty()) return ofFlatpak(own, stream.appId)
+        return AppShortcut.ofIconName(own, stream.icon) ?: ofBinary(own, stream.binary)
+    }
+
+    private fun ofFlatpak(entries: List<AppShortcut>, appId: String): AppShortcut? =
+        entries.firstOrNull { it.app.flatpak.equals(appId, ignoreCase = true) } ?: AppShortcut.ofAppId(entries, appId)
+
+    private fun ofBinary(entries: List<AppShortcut>, binary: String): AppShortcut? {
+        if (binary.isEmpty()) return null
+        return AppShortcut.ofAppId(entries, binary) ?: entries.firstOrNull { programOf(it.app) == binary }
+    }
+
+    private fun programOf(app: LinuxApp): String = app.execArgs.ifEmpty { app.argv }.firstOrNull().orEmpty().substringAfterLast('/')
 }
 
 /** What Linux calls an Android device: its own name and its kind, or the kind alone. */
