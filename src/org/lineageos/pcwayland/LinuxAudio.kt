@@ -320,7 +320,7 @@ class LinuxAudio(private val context: Context, private val dir: String) : Bridge
 
     private fun volumeOf(key: String) = prefs.getInt(VOLUME_PREFIX + key, AppVolume.FULL)
 
-    private fun isPerApp() = Settings.Secure.getInt(context.contentResolver, PER_APP_KEY, 0) != 0
+    private fun isPerApp() = Settings.Secure.getInt(context.contentResolver, PER_APP_KEY, 1) != 0
 
     private fun notifyPlayers() = context.contentResolver.notifyChange(LinuxAudioProvider.PLAYERS_URI, null)
 

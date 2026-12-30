@@ -732,7 +732,7 @@ the folder and the pipes are next to the label, in PcTerminal's `containerd/sepo
   (`setCommunicationDevice`) while its source records. Devices come and go with Android's: a sink or source
   appears when a device is plugged in and goes when it is unplugged. The pipes of a container go when its
   `pc-audio` disconnects; stale ones of an earlier process are removed at the next hello.
-- **Linux apps in Android's app volume** (`Settings.Secure pc_linux_audio_per_app`, 0 by default; PcSound's sound
+- **Linux apps in Android's app volume** (`Settings.Secure pc_linux_audio_per_app`, on by default; PcSound's sound
   panel turns it on with "Separate volume for each Linux app", or `settings put secure pc_linux_audio_per_app 1`). pc-audio reads each playback stream's `application.name` and
   `application.process.binary`, and a Flatpak's app id (`pipewire.access.portal.app_id`: inside the sandbox the
   binary and the pid say little); a stream that follows the default "Android" sink (the app and the person picked no
