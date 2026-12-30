@@ -1,5 +1,6 @@
 // org.freedesktop.impl.portal.Settings: Android's look as org.freedesktop.appearance (color-scheme,
-// accent-color, contrast), sent by Android on hello and whenever it changes ("portal.settings").
+// accent-color, contrast), sent by Android on hello and whenever it changes ("portal.settings"), and the
+// window buttons as org.gnome.desktop.wm.preferences button-layout.
 #include <cstdlib>
 #include <cstring>
 
@@ -11,6 +12,14 @@ namespace {
 constexpr char kInterface[] = "org.freedesktop.impl.portal.Settings";
 constexpr char kAppearance[] = "org.freedesktop.appearance";
 constexpr uint32_t kVersion = 1;
+// The window buttons of Linux apps that draw their own title bar: minimize, maximize and close, as Android's
+// desktop windows have. Flatpak apps (Chrome) read GTK's decoration layout from here, since their sandbox does
+// not see the container's dconf where PcTerminal writes the same value (#606). GTK takes this namespace from the
+// portal as a whole and keeps reading org.gnome.desktop.interface (fonts, cursor) from GSettings, which is why
+// only this one is answered.
+constexpr char kWmPreferences[] = "org.gnome.desktop.wm.preferences";
+constexpr char kButtonLayoutKey[] = "button-layout";
+constexpr char kButtonLayout[] = "appmenu:minimize,maximize,close";
 
 // Until Android speaks: no preference, normal contrast, no accent (apps keep their own).
 struct Appearance {
@@ -59,6 +68,25 @@ const Key* keyOf(const char* name) {
     return nullptr;
 }
 
+int appendButtonLayout(sd_bus_message* m) {
+    int r = sd_bus_message_open_container(m, 'v', "s");
+    if (r >= 0) r = sd_bus_message_append(m, "s", kButtonLayout);
+    return r < 0 ? r : sd_bus_message_close_container(m);
+}
+
+// The {namespace: {button-layout: ...}} entry of ReadAll.
+int appendWmPreferences(sd_bus_message* reply) {
+    int r = sd_bus_message_open_container(reply, 'e', "sa{sv}");
+    if (r >= 0) r = sd_bus_message_append(reply, "s", kWmPreferences);
+    if (r >= 0) r = sd_bus_message_open_container(reply, 'a', "{sv}");
+    if (r >= 0) r = sd_bus_message_open_container(reply, 'e', "sv");
+    if (r >= 0) r = sd_bus_message_append(reply, "s", kButtonLayoutKey);
+    if (r >= 0) r = appendButtonLayout(reply);
+    if (r >= 0) r = sd_bus_message_close_container(reply);
+    if (r >= 0) r = sd_bus_message_close_container(reply);
+    return r < 0 ? r : sd_bus_message_close_container(reply);
+}
+
 int onReadAll(sd_bus_message* m, void* userdata, sd_bus_error*) {
     auto* settings = static_cast<Settings*>(userdata);
     char** wanted = nullptr;
@@ -87,6 +115,7 @@ int onReadAll(sd_bus_message* m, void* userdata, sd_bus_error*) {
         if (r >= 0) r = sd_bus_message_close_container(reply);
         if (r >= 0) r = sd_bus_message_close_container(reply);
     }
+    if (r >= 0 && isNamespaceWanted(spaces, kWmPreferences)) r = appendWmPreferences(reply);
     if (r >= 0) r = sd_bus_message_close_container(reply);
     if (r >= 0) r = sd_bus_send(nullptr, reply, nullptr);
     sd_bus_message_unref(reply);
@@ -98,6 +127,14 @@ int onRead(sd_bus_message* m, void* userdata, sd_bus_error* error) {
     const char *space = nullptr, *name = nullptr;
     int r = sd_bus_message_read(m, "ss", &space, &name);
     if (r < 0) return r;
+    if (!std::strcmp(space, kWmPreferences) && !std::strcmp(name, kButtonLayoutKey)) {
+        sd_bus_message* reply = nullptr;
+        r = sd_bus_message_new_method_return(m, &reply);
+        if (r >= 0) r = appendButtonLayout(reply);
+        if (r >= 0) r = sd_bus_send(nullptr, reply, nullptr);
+        sd_bus_message_unref(reply);
+        return r;
+    }
     const Key* key = std::strcmp(space, kAppearance) ? nullptr : keyOf(name);
     if (!key || !key->isKnown(settings->appearance))
         return sd_bus_error_setf(error, "org.freedesktop.portal.Error.NotFound", "%s %s is not set", space, name);
