@@ -243,7 +243,9 @@ One `ASurfaceTransaction` per frame of a window, with every surface of its tree 
 Formats: ARGB8888, XRGB8888, ABGR8888, XBGR8888, RGB565, ABGR2101010, XBGR2101010, ABGR16161616F.
 Modifiers: LINEAR for all, plus what the GPU's EGL imports (`eglQueryDmaBufModifiersEXT`) except
 modifiers that add compression planes (AMD DCC, Intel CCS), which minigbm's handle cannot carry. The
-feedback's main device is the GPU's render node.
+feedback's main device is the render node of the GPU that drives the panel or the screen
+(`vendor.pc.gpu.render_node`, set by the device's `pc-gpu-power.sh`), else the first `renderD*`: on a hybrid laptop
+with the NVIDIA card kept for Linux apps (#730) Linux apps draw on the integrated GPU, and on NVIDIA with `DRI_PRIME=1`.
 
 ### Input
 

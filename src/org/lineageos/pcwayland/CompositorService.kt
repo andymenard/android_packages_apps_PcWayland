@@ -14,6 +14,7 @@ import android.os.HandlerThread
 import android.os.IBinder
 import android.os.Looper
 import android.os.Process
+import android.os.SystemProperties
 import android.os.UserManager
 import android.provider.Settings
 import android.util.Log
@@ -160,6 +161,11 @@ class CompositorService : Service() {
         private const val CHANNEL = "compositor"
         private const val NOTIFICATION_ID = 1
 
+        // The render node of the GPU that drives the panel or the screen, set by pc-gpu-power.sh (device/pc/pc_x86_64):
+        // the linux-dmabuf main device, so Linux apps draw on the GPU Android shows them with. Without it, the first
+        // renderD* in /dev/dri, which on a hybrid laptop can be the NVIDIA card (#730). Empty when unset: that first one.
+        private const val PROP_RENDER_NODE = "vendor.pc.gpu.render_node"
+
         private var instance: CompositorService? = null
 
         /** Main thread: the foreground notification shows while a Linux window is open (WindowHub). */
@@ -199,7 +205,8 @@ class CompositorService : Service() {
             val density = ClientDensity.of(context.resources.displayMetrics.density)
             val error = NativeCompositor.nativeStart(
                 SOCKET_ROOT, userId(), density, metrics.width(), metrics.height(),
-                ((display?.refreshRate ?: 60f) * 1000).toInt(), "", readRepeatRate(context), readRepeatDelay(context),
+                ((display?.refreshRate ?: 60f) * 1000).toInt(), SystemProperties.get(PROP_RENDER_NODE),
+                readRepeatRate(context), readRepeatDelay(context),
             )
             if (error != null) Log.w(TAG, "compositor: $error")
             isServing = error == null
