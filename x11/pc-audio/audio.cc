@@ -23,6 +23,10 @@ constexpr char kAudioDir[] = "/run/pc-wayland/audio/";
 constexpr char kTargetKey[] = "target.object";
 constexpr char kDefaultSinkKey[] = "default.audio.sink";
 constexpr char kStreamClass[] = "Stream/Output/Audio";
+// What pipewire-pulse and PipeWire put on a stream of a Flatpak app: its app id, from the sandbox's .flatpak-info.
+// Inside the sandbox the pid is another namespace's and the binary is the Flatpak's own, so only this names the app.
+constexpr char kFlatpakAppIdKey[] = "pipewire.access.portal.app_id";
+constexpr char kPulseIconKey[] = "application.icon_name";
 constexpr int kPipeWireRetryMs = 5000;
 // A Linux app's player stays this long after its last stream: browsers and games open a stream per sound.
 constexpr uint64_t kAppLingerMs = 30000;
@@ -349,8 +353,15 @@ void Audio::onStreamInfo(Stream& stream, const pw_node_info* info) {
     stream.hasOwnTarget = lookup(props, PW_KEY_TARGET_OBJECT) || lookup(props, "node.target");
     stream.binary = textOf(lookup(props, PW_KEY_APP_PROCESS_BINARY));
     stream.name = textOf(lookup(props, PW_KEY_APP_NAME));
+    stream.appId = textOf(lookup(props, kFlatpakAppIdKey));
+    const char* icon = lookup(props, kPulseIconKey);
+    stream.icon = textOf(icon ? icon : lookup(props, PW_KEY_APP_ICON_NAME));
     std::string nodeName = textOf(lookup(props, PW_KEY_NODE_NAME));
-    stream.app = !stream.binary.empty() ? stream.binary : !stream.name.empty() ? stream.name : nodeName;
+    // The Flatpak's id first: a distro package and its Flatpak (Chrome, Chromium) share their binary's name.
+    stream.app = !stream.appId.empty()    ? stream.appId
+                 : !stream.binary.empty() ? stream.binary
+                 : !stream.name.empty()   ? stream.name
+                                          : nodeName;
     if (stream.name.empty()) stream.name = stream.binary.empty() ? nodeName : stream.binary;
     evaluate(stream);
 }
@@ -393,8 +404,10 @@ void Audio::evaluate(Stream& stream) {
     if (isNew) {
         app.name = stream.name;
         app.binary = stream.binary;
+        app.appId = stream.appId;
+        app.icon = stream.icon;
         bridge_.send(JsonObject().text("type", "audio.app_open").text("app", stream.app).text("name", app.name)
-                         .text("binary", app.binary).line());
+                         .text("binary", app.binary).text("app_id", app.appId).text("icon", app.icon).line());
     }
     app.streams.insert(stream.id);
     app.idleSinceMs = 0;

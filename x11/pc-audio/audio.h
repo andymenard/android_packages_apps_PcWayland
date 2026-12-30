@@ -37,9 +37,11 @@ struct Stream {
     spa_hook listener{};
     bool hasInfo = false;
     bool hasOwnTarget = false;  // the app asked for a device itself (target.object or node.target)
-    std::string app;            // the key of its app: binary, else application.name, else node.name
+    std::string app;            // the key of its app: Flatpak app id, else binary, else application.name, else node.name
     std::string name;
     std::string binary;
+    std::string appId;  // the Flatpak's app id (pipewire.access.portal.app_id), empty outside Flatpak
+    std::string icon;   // application.icon_name (PulseAudio) or application.icon-name (PipeWire)
 };
 
 // A Linux app with an Android player of its own.
@@ -48,6 +50,8 @@ struct App {
     State state = State::Asking;
     std::string name;
     std::string binary;
+    std::string appId;
+    std::string icon;
     std::string node;  // Android's name for its sink, android-app-<n>
     Module module;
     bool isSinkSeen = false;

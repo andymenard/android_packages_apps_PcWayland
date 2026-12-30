@@ -401,9 +401,13 @@ ends it removes them all, and pc-audio unloads their modules.
 
 ### Client to Android
 
-- `{"type":"audio.app_open","app":"firefox","name":"Firefox","binary":"firefox"}`: a Linux app plays through the
-  default sink. `app` is pc-audio's key for it (the binary, else `application.name`, else the node's name), `name`
-  what Android shows (`application.name`, else the binary), `binary` `application.process.binary`.
+- `{"type":"audio.app_open","app":"firefox","name":"Firefox","binary":"firefox","app_id":"","icon":"firefox"}`: a
+  Linux app plays through the default sink. `app` is pc-audio's key for it (a Flatpak's app id, else the binary, else
+  `application.name`, else the node's name), `name` what Android shows when no launcher entry matches
+  (`application.name`, else the binary), `binary` `application.process.binary`, `app_id` the Flatpak's app id
+  (`pipewire.access.portal.app_id`, which PipeWire reads from the sandbox; empty outside Flatpak) and `icon`
+  `application.icon_name` (or PipeWire's `application.icon-name`). Android names the player after the launcher entry
+  `app_id` (a Flatpak), else `icon`, else `binary` points to (`AudioApps`), whose icon PcSound shows.
 - `{"type":"audio.app_close","app":"firefox"}`: the app's sink is gone (no stream for 30 s, per-app players turned
   off, or "Android" is no longer the default sink); Android stops its player and removes its FIFO.
 
